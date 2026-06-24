@@ -1,0 +1,28 @@
+services:
+  couchbase:
+    image: couchbase:latest
+    container_name: couchbase-server
+    ports:
+      # Ports used by Couchbase (Console Web, Query SQL++, Key-Value, ecc.)
+      - "8091-8096:8091-8096"
+      - "11210-11211:11210-11211"
+    environment:
+      - CB_USERNAME=${CBUSER}
+      - CB_PASSWORD=${CBPSW}
+    volumes:
+      - couchbase_data:/opt/couchbase/var
+
+  backend:
+    build: .
+    container_name: ktor-server
+    ports:
+      - "8080:8080"
+    depends_on:
+      - couchbase
+    environment:
+      - DB_HOST=${DBHOST}
+      - DB_USER=${CBUSER}
+      - DB_PASSWORD=${CBPSW}
+      
+volumes:
+  couchbase_data:
