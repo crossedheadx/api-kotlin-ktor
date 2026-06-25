@@ -37,17 +37,27 @@ class SyncProcessorService(private val repository: SyncRepository) {
                     }
                     return true
                 } else {
-                    // doc exists, idempotent write complete, so continue
-                    return true
-                }
+                    val existing = repository.getTransaction(transaction.id) ?: return false
 
+                    // if doc exists, idempotent write complete, so continue else update with CONFLICT state 
+                    return if (existing.version == transaction.version) {
+                        true
+                    } else {
+                        repository.updateTransactionState(
+                            id = transaction.id,
+                            newState = TransactionState.CONFLICT,
+                            version = transaction.version
+                        )
+                        false
+                    }
+                }
 
             } catch (e: Exception) {
                 // last attempt launch exception
                 if (attempt == maxAttempts) {
                     throw e
                 }
-                
+
                 val di = min(maxDelay, baseDelay * exponentFactor.pow(attempt - 1))
 
                 val sleepTime = (di / 2) + Random.nextDouble(0.0, di / 2)
