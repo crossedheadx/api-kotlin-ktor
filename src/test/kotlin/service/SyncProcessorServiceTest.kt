@@ -36,11 +36,11 @@ class SyncProcessorServiceTest {
         // Arrange
         val transaction = PosTransaction("TX-3", 1, TransactionState.PENDING, "payload")
         
-        // Il salvataggio iniziale ha successo
+        // initial save have succeed
         coEvery { repository.saveTransaction(transaction) } returns true
-        // Ma l'update verso SYNCED fallisce (Optimistic Locking)
+        // update intp SYNCED fails (Optimistic Locking)
         coEvery { repository.updateTransactionState("TX-3", TransactionState.SYNCED, 1) } returns false
-        // Il fallback verso CONFLICT ha successo
+        // fallback into CONFLICT has succeed
         coEvery { repository.updateTransactionState("TX-3", TransactionState.CONFLICT, 1) } returns true
 
         // Act
@@ -49,5 +49,32 @@ class SyncProcessorServiceTest {
         // Assert
         assertFalse(result) // fails for the client
         coVerify(exactly = 1) { repository.updateTransactionState("TX-3", TransactionState.CONFLICT, 1) }
+    }
+    
+    @Test
+    fun `processTransaction should isolate CONFLICT if the transaction resended has different version`() = runTest {
+         // simulate client which send transaction updated (version 2)
+        val incomingTransaction = PosTransaction("TX-4", 2, TransactionState.PENDING, "new_payload_modified")
+        
+        // simulate  database which contains old transaction (version 1)
+        val existingTransaction = PosTransaction("TX-4", 1, TransactionState.SYNCED, "old_payload")
+        
+        // save (insert) fails because ID exists yet
+        coEvery { repository.saveTransaction(incomingTransaction) } returns false
+        
+        // When service get data to check, returns old record
+        coEvery { repository.getTransaction("TX-4") } returns existingTransaction
+        
+        // simulate update succeed Simuliamo of the CONFLICT state
+        coEvery { repository.updateTransactionState("TX-4", TransactionState.CONFLICT, 2) } returns true
+
+        // Act
+        val result = service.processTransaction(incomingTransaction)
+
+        // Assert
+        assertFalse(result, "Service should return false because of version conflict.")
+        
+        // Verify method updateTransactionState is called exactly with state CONFLICT
+        coVerify(exactly = 1) { repository.updateTransactionState("TX-4", TransactionState.CONFLICT, 2) }
     }
 }
